@@ -1,0 +1,268 @@
+
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ROVA STOCK</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10141c;color:#f5f6fa;font-family:Arial,sans-serif}
+header{padding:22px;background:#171e29;border-bottom:1px solid #293342}
+header h2{margin:0;color:#64a7ff;letter-spacing:1px}
+nav{display:flex;gap:7px;padding:12px;overflow:auto;background:#171e29}
+button{border:0;border-radius:9px;padding:12px;background:#26364b;color:white;font-weight:bold;cursor:pointer}
+nav button{white-space:nowrap}
+button.primary{background:#2878df}
+button.danger{background:#a8323d}
+button.edit{background:#53677e}
+main{padding:15px;max-width:700px;margin:auto}
+section{display:none}
+section.active{display:block}
+h3{margin-top:8px}
+.card{background:#1a2330;border:1px solid #2a3748;padding:15px;border-radius:13px;margin:12px 0}
+input,select{width:100%;padding:13px;margin:6px 0 12px;background:#101722;color:white;border:1px solid #35465b;border-radius:8px;font-size:15px}
+label{font-size:13px;color:#b7c4d5}
+.item{padding:13px 0;border-bottom:1px solid #344052}
+.item:last-child{border:0}
+.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+.actions button{flex:1}
+.muted{color:#9eacbd;font-size:13px}
+.big{font-size:25px;font-weight:bold;color:#64a7ff}
+</style>
+</head>
+<body>
+<header><h2>ROVA STOCK</h2><div class="muted">Stok ve satış yönetimi</div></header>
+<nav>
+<button onclick="show('home')">Ana Sayfa</button>
+<button onclick="show('stock')">Stok</button>
+<button onclick="show('sales')">Satış</button>
+<button onclick="show('expenses')">Gider</button>
+<button onclick="show('closing')">Gün Sonu</button>
+</nav>
+<main>
+
+<section id="home" class="active">
+<div class="card"><div class="muted">Toplam ürün çeşidi</div><div class="big" id="homeProducts">0</div></div>
+<div class="card"><div class="muted">Bugünkü satış</div><div class="big" id="homeSales">0 TL</div></div>
+<div class="card"><div class="muted">Stoktaki toplam adet</div><div class="big" id="homeQuantity">0</div></div>
+</section>
+
+<section id="stock">
+<h3>Ürün Yönetimi</h3>
+<div class="card">
+<input id="pname" placeholder="Ürün adı">
+<input id="pprice" type="number" placeholder="Satış fiyatı (TL)">
+<input id="pcost" type="number" placeholder="Alış maliyeti (TL)">
+<input id="pqty" type="number" placeholder="Stok adedi">
+<button class="primary" style="width:100%" onclick="saveProduct()">Ürünü Kaydet</button>
+<button id="cancelEdit" style="display:none;width:100%;margin-top:8px" onclick="cancelProductEdit()">Düzenlemeyi İptal Et</button>
+</div>
+<div class="card">
+<h3>Telefon Araştır</h3>
+<input id="phoneSearch" placeholder="Telefon modeli yaz">
+<button class="primary" style="width:100%" onclick="searchPhone()">DuckDuckGo'da Ara</button>
+</div>
+<div class="card"><h3>Stok Listesi</h3><div id="productList"></div></div>
+</section>
+
+<section id="sales">
+<h3>Satış Yap</h3>
+<div class="card">
+<label>Ürün</label>
+<select id="saleProduct"></select>
+<label>Adet</label>
+<input id="saleQty" type="number" min="1" value="1">
+<button class="primary" style="width:100%" onclick="saveSale()">Satış Yap</button>
+<div id="saleMessage" class="muted"></div>
+</div>
+<div class="card"><h3>Satış Geçmişi</h3><div id="salesList"></div></div>
+</section>
+
+<section id="expenses">
+<h3>Gider Ekle</h3>
+<div class="card">
+<input id="expenseName" placeholder="Gider açıklaması">
+<input id="expenseAmount" type="number" placeholder="Tutar (TL)">
+<button class="primary" style="width:100%" onclick="addExpense()">Gideri Kaydet</button>
+</div>
+<div class="card"><h3>Giderler</h3><div id="expenseList"></div></div>
+</section>
+
+<section id="closing">
+<h3>Gün Sonu</h3>
+<div class="card" id="closingData"></div>
+<button class="primary" style="width:100%" onclick="finishDay()">Gün Sonunu Kaydet</button>
+<div id="closingMessage" class="muted"></div>
+</section>
+</main>
+
+<script>
+let products=JSON.parse(localStorage.getItem("rv_products")||"[]");
+let sales=JSON.parse(localStorage.getItem("rv_sales")||"[]");
+let expenses=JSON.parse(localStorage.getItem("rv_expenses")||"[]");
+let editProductId=null,editSaleId=null;
+
+function persist(){
+localStorage.setItem("rv_products",JSON.stringify(products));
+localStorage.setItem("rv_sales",JSON.stringify(sales));
+localStorage.setItem("rv_expenses",JSON.stringify(expenses));
+render();
+}
+function show(id){
+document.querySelectorAll("main section").forEach(s=>s.classList.remove("active"));
+document.getElementById(id).classList.add("active");
+render();
+}
+function money(n){return Number(n||0).toLocaleString("tr-TR",{maximumFractionDigits:2})+" TL"}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
+
+function saveProduct(){
+let name=document.getElementById("pname").value.trim();
+let price=Number(document.getElementById("pprice").value);
+let cost=Number(document.getElementById("pcost").value);
+let qty=Number(document.getElementById("pqty").value);
+if(!name||price<=0||cost<0||qty<0){alert("Ürün bilgilerini kontrol et.");return}
+if(editProductId){
+let p=products.find(x=>x.id===editProductId);
+if(!p)return;
+p.name=name;p.price=price;p.cost=cost;p.qty=qty;
+}else{
+products.push({id:uid(),name,price,cost,qty});
+}
+cancelProductEdit();
+persist();
+alert("Ürün kaydedildi.");
+}
+function editProduct(id){
+let p=products.find(x=>x.id===id);if(!p)return;
+editProductId=id;
+pname.value=p.name;pprice.value=p.price;pcost.value=p.cost;pqty.value=p.qty;
+document.getElementById("cancelEdit").style.display="block";
+show("stock");
+}
+function cancelProductEdit(){
+editProductId=null;
+pname.value="";pprice.value="";pcost.value="";pqty.value="";
+document.getElementById("cancelEdit").style.display="none";
+}
+function deleteProduct(id){
+if(sales.some(s=>s.productId===id)){alert("Bu ürünün satış geçmişi var. Önce ilgili satışları silmelisin.");return}
+if(!confirm("Bu ürünü silmek istiyor musun?"))return;
+products=products.filter(p=>p.id!==id);persist();
+}
+function saveSale(){
+let id=saleProduct.value,qty=Number(saleQty.value);
+let p=products.find(x=>x.id===id);
+if(!p){alert("Önce stok listesine ürün eklemelisin.");return}
+if(!Number.isInteger(qty)||qty<1){alert("Geçerli bir adet gir.");return}
+if(editSaleId){
+let old=sales.find(s=>s.id===editSaleId);
+if(!old)return;
+let oldProduct=products.find(x=>x.id===old.productId);
+if(oldProduct)oldProduct.qty+=old.qty;
+}
+if(p.qty<qty){
+if(editSaleId){
+let old=sales.find(s=>s.id===editSaleId);
+let oldProduct=products.find(x=>x.id===old.productId);
+if(oldProduct)oldProduct.qty-=old.qty;
+}
+alert("Yeterli stok yok.");return;
+}
+p.qty-=qty;
+if(editSaleId){
+let s=sales.find(x=>x.id===editSaleId);
+s.productId=id;s.name=p.name;s.qty=qty;s.price=p.price;s.cost=p.cost;
+editSaleId=null;
+}else{
+sales.push({id:uid(),productId:id,name:p.name,qty,price:p.price,cost:p.cost,date:new Date().toLocaleString("tr-TR"),day:new Date().toDateString()});
+}
+saleQty.value=1;
+document.getElementById("saleMessage").textContent="Yine bekleriz";
+persist();
+}
+function editSale(id){
+let s=sales.find(x=>x.id===id);if(!s)return;
+editSaleId=id;saleProduct.value=s.productId;saleQty.value=s.qty;
+show("sales");
+}
+function deleteSale(id){
+if(!confirm("Bu satışı silmek istiyor musun?"))return;
+let s=sales.find(x=>x.id===id);
+if(s){let p=products.find(x=>x.id===s.productId);if(p)p.qty+=s.qty}
+sales=sales.filter(x=>x.id!==id);persist();
+}
+function addExpense(){
+let name=expenseName.value.trim(),amount=Number(expenseAmount.value);
+if(!name||amount<=0){alert("Gider bilgilerini kontrol et.");return}
+expenses.push({id:uid(),name,amount,day:new Date().toDateString()});
+expenseName.value="";expenseAmount.value="";persist();
+}
+function deleteExpense(id){
+if(!confirm("Gider silinsin mi?"))return;
+expenses=expenses.filter(x=>x.id!==id);persist();
+}
+function searchPhone(){
+let q=phoneSearch.value.trim();
+if(!q){alert("Telefon modeli yaz.");return}
+window.open("https://duckduckgo.com/?q="+encodeURIComponent(q+" fiyat Türkiye özellikleri"),"_blank");
+}
+function todaySales(){return sales.filter(s=>s.day===new Date().toDateString())}
+function todayExpenses(){return expenses.filter(e=>e.day===new Date().toDateString())}
+function render(){
+homeProducts.textContent=products.length;
+homeQuantity.textContent=products.reduce((a,p)=>a+Number(p.qty),0);
+homeSales.textContent=money(todaySales().reduce((a,s)=>a+s.price*s.qty,0));
+
+productList.innerHTML=products.length?products.map(p=>`
+<div class="item"><b>${esc(p.name)}</b><br>
+<span class="muted">Stok: ${p.qty} · Satış: ${money(p.price)} · Alış: ${money(p.cost)}</span>
+<div class="actions">
+<button class="edit" onclick="editProduct('${p.id}')">Düzenle</button>
+<button class="danger" onclick="deleteProduct('${p.id}')">Sil</button>
+</div></div>`).join(""):"Henüz ürün eklenmedi.";
+
+saleProduct.innerHTML=products.map(p=>`<option value="${p.id}">${esc(p.name)} — ${p.qty} adet</option>`).join("");
+if(!products.length)saleProduct.innerHTML='<option value="">Önce ürün ekle</option>';
+
+salesList.innerHTML=sales.length?[...sales].reverse().map(s=>`
+<div class="item"><b>${esc(s.name)}</b><br>
+<span class="muted">${s.qty} adet · ${money(s.price*s.qty)} · ${esc(s.date||"")}</span>
+<div class="actions">
+<button class="edit" onclick="editSale('${s.id}')">Düzenle</button>
+<button class="danger" onclick="deleteSale('${s.id}')">Sil</button>
+</div></div>`).join(""):"Henüz satış yapılmadı.";
+
+expenseList.innerHTML=expenses.length?[...expenses].reverse().map(e=>`
+<div class="item"><b>${esc(e.name)}</b><br>${money(e.amount)}
+<div class="actions"><button class="danger" onclick="deleteExpense('${e.id}')">Sil</button></div></div>`).join(""):"Henüz gider yok.";
+
+let ts=todaySales(),te=todayExpenses();
+let revenue=ts.reduce((a,s)=>a+s.price*s.qty,0);
+let cost=ts.reduce((a,s)=>a+s.cost*s.qty,0);
+let exp=te.reduce((a,e)=>a+e.amount,0);
+closingData.innerHTML=`<p>Satış geliri: <b>${money(revenue)}</b></p>
+<p>Satılan ürünlerin maliyeti: <b>${money(cost)}</b></p>
+<p>Brüt kâr: <b>${money(revenue-cost)}</b></p>
+<p>Giderler: <b>${money(exp)}</b></p>
+<hr><p>Günlük net kâr: <b class="big">${money(revenue-cost-exp)}</b></p>`;
+}
+function finishDay(){
+let ts=todaySales(),te=todayExpenses();
+let revenue=ts.reduce((a,s)=>a+s.price*s.qty,0);
+let cost=ts.reduce((a,s)=>a+s.cost*s.qty,0);
+let exp=te.reduce((a,e)=>a+e.amount,0);
+let report={date:new Date().toLocaleString("tr-TR"),revenue,cost,expenses:exp,profit:revenue-cost-exp};
+let history=JSON.parse(localStorage.getItem("rv_closings")||"[]");
+history.push(report);localStorage.setItem("rv_closings",JSON.stringify(history));
+closingMessage.textContent="Gün sonu kaydedildi. Net kâr: "+money(report.profit);
+}
+function esc(v){
+return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+render();
+</script>
+</body>
+  </html>
+  
